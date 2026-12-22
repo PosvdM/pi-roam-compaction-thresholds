@@ -34,4 +34,4 @@ Pi Roam 默认的 `reserveTokens` 是 16384，所以默认在 `contextWindow - 4
 
 发布时同步修改 `package.json`、`package-lock.json` 和 `plugin.json` 的版本号，以及 README 中 macOS 和 Linux 安装命令里的版本号。创建标签为 `v<版本>` 的 GitHub Release，`publish.yml` 将运行检查和测试，核对版本后通过 npm Trusted Publishing 发布。工作流文件名必须与 npm 的绑定一致。
 
-npm 要求包已存在才能绑定 Trusted Publishing。首次发布前先手动发布占位版 `0.0.0`（`npm publish --tag placeholder`），再绑定 `publish.yml`，之后创建 Release。
+npm 要求包已存在才能绑定 Trusted Publishing。首次发布前，在仓库外的临时副本中把 `package.json` 的版本改为 `0.0.0`，运行 `npm publish --tag placeholder` 发布占位版，再绑定 `publish.yml`，之后创建 Release。不要在仓库里直接运行 `npm publish`：npm 的版本号不能重复使用，正式版本会因此无法由 Release 发布。
