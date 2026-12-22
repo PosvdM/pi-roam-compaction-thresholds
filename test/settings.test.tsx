@@ -27,7 +27,12 @@ const offered: SessionModelsHold = {
 			provider: ids.thing("p1") as never,
 			name: "P",
 			providerName: "P",
-			models: [model("big", "Big", 1_000_000), model("small", "Small", 32_000)],
+			models: [
+				model("big", "Big", 1_000_000),
+				model("small", "Small", 32_000),
+				model("a/twin", "Twin", 200_000),
+				model("b-twin", "Twin", 200_000),
+			],
 		},
 	],
 };
@@ -39,7 +44,9 @@ function Settings() {
 
 let page: PageStandIns;
 let stored: ReturnType<typeof standInValue<Threshold[]>>;
+let saving: PromiseWithResolvers<void>;
 beforeEach(async () => {
+	saving = Promise.withResolvers();
 	stored = standInValue<Threshold[]>([{ model: "gone", tokens: 50_000 }]);
 	page = await pageStandIns(
 		{
@@ -54,6 +61,7 @@ beforeEach(async () => {
 				standIn(ThresholdsKind, ({ self }) => ({
 					thresholds: () => stored.watch(self),
 					set: async ({ model, tokens }) => {
+						if (model === "b-twin") await saving.promise;
 						const others = stored.value.filter((each) => each.model !== model);
 						stored.set(tokens === null ? others : [...others, { model, tokens }]);
 						return null;
@@ -76,7 +84,9 @@ async function pick(name: string): Promise<void> {
 		return found;
 	});
 	await page.user.click(row.querySelector("button") ?? row);
-	await page.user.click(await page.screen.findByText(name));
+	const option = await page.screen.findByText(name);
+	// 菜单刚打开时还不接受点击。
+	await waitFor(() => page.user.click(option));
 }
 
 it("选模型、填 350K 保存，越界时说明范围，修改时带出原值，删除只删一项", async () => {
@@ -101,8 +111,21 @@ it("窗口太小的模型不能设置", async () => {
 	assert.ok(field() === null);
 });
 
+it("同名模型附上 ID，保存期间不能改选", async () => {
+	stored.set([{ model: "big", tokens: 60_000 }]);
+	await pick("Twin (b-twin)");
+	await waitFor(() => assert.ok(field() !== null));
+	await page.user.type(field()!, "100K{Enter}");
+	const change = () => page.screen.getByLabelText<HTMLButtonElement>("Change Big");
+	await waitFor(() => assert.ok(change().disabled || change().getAttribute("aria-disabled") === "true"));
+	saving.resolve();
+	await page.screen.findByText("100,000 of 200,000 tokens");
+	assert.deepEqual(stored.value.at(-1), { model: "b-twin", tokens: 100_000 });
+	await waitFor(() => assert.ok(field() === null));
+});
+
 it("只有查看权限时没有编辑控件", async () => {
-	await page.screen.findByText(/not offered now/);
+	await page.screen.findByText(/No model provider in Global/);
 	page.behavior.setTicks(thing, ["read"]);
 	await waitFor(() => assert.ok(page.screen.queryByLabelText("Remove gone") === null));
 	assert.ok(document.querySelector("[data-threshold-model]") === null);

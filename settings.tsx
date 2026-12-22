@@ -15,7 +15,7 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ThresholdsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { defaultThreshold, formatTokens, MIN_THRESHOLD, parseTokens } from "./thresholds.ts";
@@ -48,8 +48,16 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 	const [picked, setPicked] = useState("");
 	const [draft, setDraft] = useState("");
 	const [problem, setProblem] = useState<string>();
+	const latest = useRef(draft);
+	latest.current = draft;
 
-	const nameOf = (model: string) => models.get(model)?.name ?? model;
+	// 不同 ID 的模型可能同名，此时附上 ID。
+	const nameOf = (model: string) => {
+		const name = models.get(model)?.name;
+		if (name === undefined) return model;
+		const shared = [...models.values()].some((each) => each.name === name && each.model !== model);
+		return shared ? `${name} (${model})` : name;
+	};
 	const pick = (model: string) => {
 		const current = thresholds.find((each) => each.model === model);
 		setPicked(model);
@@ -74,6 +82,8 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 		setProblem(undefined);
 		const result = await action.run((ctx) => edit.set({ model: picked, tokens }, ctx));
 		if (result.kind !== "done") return;
+		// 保存期间继续输入的内容要保留。
+		if (latest.current !== draft) return;
 		setPicked("");
 		setDraft("");
 	};
@@ -94,7 +104,11 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 							edit === undefined ? undefined : (
 								<Stack direction="row" gap="xxSmall">
 									{models.has(model) ? (
-										<IconButton aria-label={t("change", nameOf(model))} onClick={() => pick(model)}>
+										<IconButton
+											aria-label={t("change", nameOf(model))}
+											disabled={action.pending}
+											onClick={() => pick(model)}
+										>
 											<EditIcon />
 										</IconButton>
 									) : null}
@@ -123,7 +137,7 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 							pending={action.pending}
 							label={t("model")}
 							placeholder={t("pickModel")}
-							options={[...models.values()].map(({ model, name }) => ({ value: model as string, label: name }))}
+							options={[...models.keys()].map((model) => ({ value: model, label: nameOf(model) }))}
 							value={picked}
 							onPick={pick}
 						/>

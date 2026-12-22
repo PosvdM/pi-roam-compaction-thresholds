@@ -9,7 +9,7 @@ export const messages = thresholdsPlugin.messages({
 		listed: "Thresholds",
 		none: "None yet.",
 		row: (tokens: string, contextWindow: string) => `${tokens} of ${contextWindow} tokens`,
-		rowUnknown: (tokens: string) => `${tokens} tokens. This model is not offered now.`,
+		rowUnknown: (tokens: string) => `${tokens} tokens. No model provider in Global offers this model.`,
 		rowDefault: (tokens: string, contextWindow: string) =>
 			`${tokens} of ${contextWindow} tokens. Too close to the context window: Pi Roam's default applies.`,
 		change: (model: string) => `Change ${model}`,
@@ -34,7 +34,7 @@ export const messages = thresholdsPlugin.messages({
 		listed: "阈值",
 		none: "暂无。",
 		row: (tokens: string, contextWindow: string) => `${tokens} token，窗口 ${contextWindow}`,
-		rowUnknown: (tokens: string) => `${tokens} token。当前没有供应商提供此模型。`,
+		rowUnknown: (tokens: string) => `${tokens} token。“全局”中没有供应商提供此模型。`,
 		rowDefault: (tokens: string, contextWindow: string) =>
 			`${tokens} token，窗口 ${contextWindow}。太接近窗口上限，使用 Pi Roam 的默认值。`,
 		change: (model: string) => `修改 ${model}`,

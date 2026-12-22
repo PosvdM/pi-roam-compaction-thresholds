@@ -13,8 +13,11 @@ export const THRESHOLDS_MAX = 200;
 const Model = str({ min: 1, max: 512 });
 const Tokens = int({ min: MIN_THRESHOLD, max: 1_000_000_000 });
 
-/** 各模型的阈值。`model` 是供应商内的模型 ID，不同供应商的同名模型共用一个阈值。 */
-export const Thresholds = arr(obj({ model: Model, tokens: Tokens }), { max: THRESHOLDS_MAX });
+/**
+ * 各模型的阈值。`model` 是供应商内的模型 ID，不同供应商的同名模型共用一个阈值。这里不带上下限：存储也用这个 schema，
+ * 改动它需要升级存储版本并迁移，限制只在 `set` 的参数上检查。
+ */
+export const Thresholds = arr(obj({ model: str(), tokens: int() }));
 
 export const ThresholdsKind = thresholdsPlugin.thing("settings", {
 	version: 1,

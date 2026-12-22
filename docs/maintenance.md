@@ -14,6 +14,8 @@ Pi Roam 默认的 `reserveTokens` 是 16384，所以默认在 `contextWindow - 4
 - `worker.ts`：在每个会话的 worker 上跟随阈值和各供应商的模型列表，把换算结果写入 `HarnessSettings` 的 `compaction.modelOverrides`。
 - `settings.tsx`：设置界面。`ThresholdsForm` 接收模型列表作为参数，便于测试。
 
+存储使用 `contract.ts` 的 `Thresholds`，其中不带上下限。存储 schema 变化时，需升级 `thingValue` 的版本并提供 `migrate`，否则已保存的设置无法读取。
+
 修改 `worker.ts` 时注意：
 
 - 供应商的 `models` 是列表成员，只有在跟随期间才有值，直接读 `.value` 会抛错。
@@ -31,3 +33,5 @@ Pi Roam 默认的 `reserveTokens` 是 16384，所以默认在 `contextWindow - 4
 ## 发布
 
 发布时同步修改 `package.json`、`package-lock.json` 和 `plugin.json` 的版本号，以及 README 中 macOS 和 Linux 安装命令里的版本号。创建标签为 `v<版本>` 的 GitHub Release，`publish.yml` 将运行检查和测试，核对版本后通过 npm Trusted Publishing 发布。工作流文件名必须与 npm 的绑定一致。
+
+npm 要求包已存在才能绑定 Trusted Publishing。首次发布前先手动发布占位版 `0.0.0`（`npm publish --tag placeholder`），再绑定 `publish.yml`，之后创建 Release。
