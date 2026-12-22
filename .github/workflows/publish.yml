@@ -27,7 +27,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:page
-      - name: 检查 Release 标签、package.json 和 plugin.json 的版本一致
+      - name: 检查 Release 标签、package.json、plugin.json 和 README 的版本一致
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
@@ -35,6 +35,10 @@ jobs:
           plugin="v$(node -p "require('./plugin.json').version")"
           if [ "$TAG" != "$package" ] || [ "$TAG" != "$plugin" ]; then
             echo "Release 标签是 $TAG，package.json 里是 $package，plugin.json 里是 $plugin" >&2
+            exit 1
+          fi
+          if ! grep -qF "pi-roam-compaction-thresholds-${TAG#v}.tgz" README.md; then
+            echo "README 的安装命令不是 $TAG" >&2
             exit 1
           fi
       - run: npm publish

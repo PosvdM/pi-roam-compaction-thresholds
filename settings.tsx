@@ -131,16 +131,16 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 					<RowHeading>{t("setHeading")}</RowHeading>
 					{rows !== undefined && models.size === 0 ? <RowNote>{t("noModels")}</RowNote> : null}
 					<RowList>
-						<PickRow
-							data={{ "data-threshold-model": "" }}
-							presentation="dropdown"
-							pending={action.pending}
-							label={t("model")}
-							placeholder={t("pickModel")}
-							options={[...models.keys()].map((model) => ({ value: model, label: nameOf(model) }))}
-							value={picked}
-							onPick={pick}
-						/>
+						{models.size === 0 ? null : (
+							<PickRow
+								data={{ "data-threshold-model": "" }}
+								label={t("model")}
+								placeholder={t("pickModel")}
+								options={[...models.keys()].map((model) => ({ value: model, label: nameOf(model) }))}
+								value={picked}
+								onPick={action.pending ? undefined : pick}
+							/>
+						)}
 						{settable ? (
 							<InputRow
 								data={{ "data-threshold-tokens": "" }}

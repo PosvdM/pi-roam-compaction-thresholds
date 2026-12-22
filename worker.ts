@@ -28,6 +28,12 @@ export default defineFacet((host) => {
 			thresholds = value;
 		};
 		const windows = new Map<string, readonly ModelWindow[]>();
+		// 插件重载或关闭时先停止跟随，之后 `settings` 不能再写。
+		const life = withCancel(BACKGROUND_CONTEXT);
+		object.open(
+			async () => life,
+			() => life.cancel(),
+		);
 		const publish = (): void => {
 			const providers = [...windows].map(([provider, models]) => ({ provider, models }));
 			const modelOverrides = overridesFor(thresholds, providers);
@@ -36,14 +42,18 @@ export default defineFacet((host) => {
 		};
 
 		thingHarness(object, ThresholdsKind, (things) => {
-			const read = withTicks(things.at(-1)?.ref, "read");
-			return following(read === undefined ? [] : [follow(read.thresholds, setThresholds)], publish, () => {
+			const ref = things.at(-1)?.ref;
+			const read = withTicks(ref, "read");
+			const follows =
+				ref === undefined || read === undefined ? [] : [follow(ref.state, read.thresholds, setThresholds)];
+			return following(life.context, follows, publish, () => {
 				if (read === undefined) setThresholds([]);
 			});
 		});
 		thingHarness(object, ModelProvider, (things) =>
 			following(
-				things.map(({ thing, ref }) => follow(ref.models, ({ rows }) => windows.set(thing, rows))),
+				life.context,
+				things.map(({ thing, ref }) => follow(ref.state, ref.models, ({ rows }) => windows.set(thing, rows))),
 				publish,
 				() => {
 					const held = new Set<string>(things.map(({ thing }) => thing));
@@ -54,11 +64,15 @@ export default defineFacet((host) => {
 	});
 });
 
-/** 跟随一个值：`changed` 在每次变化后调用。读到第一个值时返回。 */
+/** 跟随一个值：`changed` 在每次变化后调用。读到第一个值时返回。引用（`state`）已失效时不报错，Roam 随后会换掉这个 part。 */
 type Follow = (changed: () => void, context: typeof BACKGROUND_CONTEXT) => Promise<void>;
 
-function follow<T>(source: NativeWatchable<T>, take: (value: T) => void): Follow {
-	return async (changed, context) => {
+function follow<T>(
+	state: { readonly value: { readonly kind: string } },
+	source: NativeWatchable<T>,
+	take: (value: T) => void,
+): Follow {
+	const attach: Follow = async (changed, context) => {
 		const watch = await source.watch(context);
 		if (context.abortSignal?.aborted === true) return;
 		take(watch.value);
@@ -69,14 +83,23 @@ function follow<T>(source: NativeWatchable<T>, take: (value: T) => void): Follow
 			changed();
 		});
 	};
+	return (changed, context) =>
+		attach(changed, context).catch((error: unknown) => {
+			if (state.value.kind === "live") throw error;
+		});
 }
 
 /**
  * 跟随 `follows` 的 part 字段。Roam 可能在重新计算状态时调用 part，那时不能写状态，所以 `prune`（清理不再持有的值）和
  * 之后的写入都推迟到微任务里。Roam 换掉这个 part 时停止跟随。
  */
-function following(follows: readonly Follow[], publish: () => void, prune: () => void) {
-	const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
+function following(
+	life: typeof BACKGROUND_CONTEXT,
+	follows: readonly Follow[],
+	publish: () => void,
+	prune: () => void,
+) {
+	const { context, cancel } = withCancel(life);
 	const start = async (): Promise<void> => {
 		await undefined;
 		if (context.abortSignal?.aborted === true) return;
