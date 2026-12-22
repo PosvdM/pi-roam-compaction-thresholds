@@ -97,9 +97,9 @@ it("选模型、填 350K 保存，越界时说明范围，修改时带出原值�
 	await page.user.clear(field()!);
 	await page.user.type(field()!, "350K{Enter}");
 	await waitFor(() => assert.deepEqual(stored.value.at(-1), { model: "big", tokens: 350_000 }));
-	await page.screen.findByText("350,000 of 1,000,000 tokens");
+	await page.screen.findByText("Compacts at 350K, 1M context");
 	await page.user.click(page.screen.getByLabelText("Change Big"));
-	await waitFor(() => assert.equal(field()?.value, "350,000"));
+	await waitFor(() => assert.equal(field()?.value, "350K"));
 	await page.user.click(page.screen.getByLabelText("Remove gone"));
 	await waitFor(() => assert.deepEqual(stored.value, [{ model: "big", tokens: 350_000 }]));
 	assert.deepEqual(page.errors, []);
@@ -119,7 +119,7 @@ it("同名模型附上 ID，保存期间不能改选", async () => {
 	const change = () => page.screen.getByLabelText<HTMLButtonElement>("Change Big");
 	await waitFor(() => assert.ok(change().disabled || change().getAttribute("aria-disabled") === "true"));
 	saving.resolve();
-	await page.screen.findByText("100,000 of 200,000 tokens");
+	await page.screen.findByText("Compacts at 100K, 200K context");
 	assert.deepEqual(stored.value.at(-1), { model: "b-twin", tokens: 100_000 });
 	await waitFor(() => assert.ok(field() === null));
 });

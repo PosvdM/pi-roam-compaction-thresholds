@@ -66,7 +66,7 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 	};
 	const describe = (model: string, tokens: number) => {
 		const info = models.get(model);
-		if (info === undefined) return rows === undefined ? formatTokens(tokens) : t("rowUnknown", formatTokens(tokens));
+		if (info === undefined) return t(rows === undefined ? "rowLoading" : "rowUnknown", formatTokens(tokens));
 		const key = tokens < defaultThreshold(info.contextWindow) ? "row" : "rowDefault";
 		return t(key, formatTokens(tokens), formatTokens(info.contextWindow));
 	};

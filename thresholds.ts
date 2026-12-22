@@ -51,7 +51,9 @@ export function parseTokens(text: string): number | undefined {
 	return Number.isSafeInteger(tokens) ? tokens : undefined;
 }
 
-/** token 数的显示形式，如 `350,000`。 */
+/** token 数的显示形式，如 `350K`、`1M`。用 K 或 M 会丢失精度时写出完整数字，因为它也用于编辑框的初值和范围提示。 */
 export function formatTokens(tokens: number): string {
+	if (tokens >= 1_000_000 && tokens % 10_000 === 0) return `${tokens / 1_000_000}M`;
+	if (tokens >= 1_000 && tokens % 100 === 0) return `${tokens / 1_000}K`;
 	return tokens.toLocaleString("en-US");
 }

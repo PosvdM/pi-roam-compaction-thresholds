@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BACKGROUND_TOKENS, defaultThreshold, overridesFor, parseTokens } from "../thresholds.ts";
+import { BACKGROUND_TOKENS, defaultThreshold, formatTokens, overridesFor, parseTokens } from "../thresholds.ts";
 
 const provider = (id: string, ...models: [string, number][]) => ({
 	provider: id,
@@ -53,4 +53,18 @@ it("解析 token 数", () => {
 		["1.2.3", undefined],
 	] as const)
 		assert.equal(parseTokens(text), tokens, text);
+});
+
+it("显示 token 数，再解析回来数值不变", () => {
+	for (const [tokens, text] of [
+		[350_000, "350K"],
+		[1_000_000, "1M"],
+		[1_050_000, "1.05M"],
+		[62_500, "62.5K"],
+		[950_848, "950,848"],
+		[1_048_576, "1,048,576"],
+	] as const) {
+		assert.equal(formatTokens(tokens), text);
+		assert.equal(parseTokens(text), tokens, text);
+	}
 });
