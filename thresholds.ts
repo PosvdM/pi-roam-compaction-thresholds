@@ -1,0 +1,57 @@
+// 阈值和 Roam 压缩设置之间的换算。
+
+/** 从开始后台压缩到必须停下来等压缩完成，中间还能增长的 token 数。取 Roam 的默认值。 */
+export const BACKGROUND_TOKENS = 32_768;
+
+/** Roam 默认为回答预留的 token 数。预留更少时，摘要和回答可能放不下。 */
+const DEFAULT_RESERVE_TOKENS = 16_384;
+
+/** 能设的最小阈值。压缩后仍会保留约 20K 最近的内容，加上系统提示词和摘要，再小就会反复压缩。 */
+export const MIN_THRESHOLD = 40_000;
+
+export type Threshold = { readonly model: string; readonly tokens: number };
+
+/** 换算只用到的模型字段。 */
+export type ModelWindow = { readonly model: string; readonly contextWindow: number };
+
+/** 没有设置阈值时，Roam 在窗口为 `contextWindow` 的模型上开始后台压缩的位置，也是能设的最大阈值。 */
+export function defaultThreshold(contextWindow: number): number {
+	return Math.floor(contextWindow) - DEFAULT_RESERVE_TOKENS - BACKGROUND_TOKENS;
+}
+
+/**
+ * Roam 的 `compaction.modelOverrides`，键为「供应商 ID/模型 ID」。`reserveTokens` 决定停下来等的位置，后台压缩比它早
+ * `backgroundTokens` 开始，所以要从预留里减去这一段。阈值达到或超过默认位置的模型不写覆盖项，沿用 Roam 的默认值。
+ */
+export function overridesFor(
+	thresholds: readonly Threshold[],
+	providers: readonly { readonly provider: string; readonly models: readonly ModelWindow[] }[],
+): Record<string, { reserveTokens: number; backgroundTokens: number }> {
+	const tokensOf = new Map(thresholds.map(({ model, tokens }) => [model, tokens]));
+	const overrides: Record<string, { reserveTokens: number; backgroundTokens: number }> = {};
+	for (const { provider, models } of providers) {
+		for (const { model, contextWindow } of models) {
+			const tokens = tokensOf.get(model);
+			if (tokens === undefined || tokens >= defaultThreshold(contextWindow)) continue;
+			overrides[`${provider}/${model}`] = {
+				reserveTokens: Math.floor(contextWindow) - tokens - BACKGROUND_TOKENS,
+				backgroundTokens: BACKGROUND_TOKENS,
+			};
+		}
+	}
+	return overrides;
+}
+
+/** 解析输入的 token 数：`350000`、`350,000`、`350K`、`1.2M`。无法解析时返回 `undefined`。 */
+export function parseTokens(text: string): number | undefined {
+	const match = /^(\d+(?:\.\d+)?)([km]?)$/i.exec(text.replace(/[,，_\s]/g, ""));
+	if (match === null) return undefined;
+	const unit = match[2]!.toLowerCase();
+	const tokens = Math.round(Number(match[1]) * (unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1));
+	return Number.isSafeInteger(tokens) ? tokens : undefined;
+}
+
+/** token 数的显示形式，如 `350,000`。 */
+export function formatTokens(tokens: number): string {
+	return tokens.toLocaleString("en-US");
+}

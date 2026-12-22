@@ -1,0 +1,33 @@
+# 压缩阈值插件维护说明
+
+## 换算
+
+Pi Roam 的压缩策略有两个位置：上下文超过 `contextWindow - reserveTokens` 时，请求等压缩完成；比它早 `backgroundTokens` 时开始后台压缩。用户填写的阈值对应后者，因此 `thresholds.ts` 按 `reserveTokens = contextWindow - 阈值 - 32768` 换算，并明确写出 `backgroundTokens: 32768`。
+
+Pi Roam 默认的 `reserveTokens` 是 16384，所以默认在 `contextWindow - 49152` 开始后台压缩。阈值达到这个位置时不写覆盖项，效果就是默认行为，不会让预留空间小于默认值。这三个数取自 `@earendil-works/pi-durable` 的默认压缩策略，升级 Pi Roam 时需核对。
+
+最小阈值 40,000 是为了避免反复压缩：压缩后仍保留约 20K 最近的内容（`keepRecentTokens`），另有系统提示词和摘要。
+
+## 代码结构
+
+- `contract.ts`、`server.ts`：设置的定义和存储。全 Pi 一份，由 `seed` 自动创建。编辑权限只给用户，不给 Agent。`set` 每次只改一个模型，同时修改不同模型时互不覆盖。
+- `worker.ts`：在每个会话的 worker 上跟随阈值和各供应商的模型列表，把换算结果写入 `HarnessSettings` 的 `compaction.modelOverrides`。
+- `settings.tsx`：设置界面。`ThresholdsForm` 接收模型列表作为参数，便于测试。
+
+修改 `worker.ts` 时注意：
+
+- 供应商的 `models` 是列表成员，只有在跟随期间才有值，直接读 `.value` 会抛错。
+- part 的 `effect` 对同一个 part 只运行一次，后续变化不会再触发，因此不用它写设置。
+- worker 中未捕获的 Promise 错误会使整个会话的 worker 退出，跟随过程中的错误都要捕获并报告。
+- `ready` 让请求等到阈值生效，最多等 2 秒，避免读取失败的供应商拖慢请求。
+- `compaction` 字段只能由一个插件设置。没有需要覆盖的模型时不写这个字段。
+
+## 测试
+
+`npm test` 包括换算、存储，以及在临时 Pi Roam 实例和真实会话 worker 上用本机假供应商触发压缩。`npm run test:page` 在 jsdom 中测试设置界面。
+
+在 Windows 上，测试和检查通过 `test/links.mjs` 用目录联接代替符号链接，不需要创建符号链接的权限。断言 DOM 节点是否存在时先转成布尔值，把节点直接传给 `assert.equal` 会在失败时遍历整个 DOM，看起来像测试卡住。
+
+## 发布
+
+发布时同步修改 `package.json`、`package-lock.json` 和 `plugin.json` 的版本号，以及 README 中 macOS 和 Linux 安装命令里的版本号。创建标签为 `v<版本>` 的 GitHub Release，`publish.yml` 将运行检查和测试，核对版本后通过 npm Trusted Publishing 发布。工作流文件名必须与 npm 的绑定一致。
