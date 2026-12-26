@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-compaction-thresholds",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"description": "Pi Roam 插件：按模型设置上下文到多少 token 时开始自动压缩",
 	"keywords": [
 		"pi-roam",
@@ -9,7 +9,7 @@
 		"context-window",
 		"上下文压缩"
 	],
-	"license": "MIT",
+	"license": "AGPL-3.0-or-later",
 	"homepage": "https://github.com/PosvdM/pi-roam-compaction-thresholds#readme",
 	"bugs": {
 		"url": "https://github.com/PosvdM/pi-roam-compaction-thresholds/issues"

@@ -39,7 +39,7 @@ try {
   dest="$HOME/.config/pi/plugins/pi-roam-compaction-thresholds"
   archive=$(mktemp)
   trap 'rm -f "$archive"' EXIT
-  curl -fsSL https://registry.npmjs.org/pi-roam-compaction-thresholds/-/pi-roam-compaction-thresholds-0.1.1.tgz -o "$archive"
+  curl -fsSL https://registry.npmjs.org/pi-roam-compaction-thresholds/-/pi-roam-compaction-thresholds-0.1.2.tgz -o "$archive"
   mkdir -p "$HOME/.config/pi/plugins"
   mkdir "$dest"
   tar -xzf "$archive" -C "$dest" --strip-components=1
@@ -73,4 +73,4 @@ npm run test:page
 
 ## 许可证
 
-[MIT](https://github.com/PosvdM/pi-roam-compaction-thresholds/blob/main/LICENSE)
+[GNU AGPL-3.0-or-later](https://github.com/PosvdM/pi-roam-compaction-thresholds/blob/main/LICENSE)
