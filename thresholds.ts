@@ -1,8 +1,8 @@
 // 阈值和 Roam 压缩设置之间的换算。
 
 /**
- * 从开始后台压缩到对话必须停下来等待，中间还能增长的 token 数。对话停下来时，Roam 会另开一次压缩，未完成的后台压缩随之作废，
- * 所以比 Roam 的默认值大，留出后台压缩所需的时间。
+ * 没有单独设置停下来等的位置时，从开始后台压缩到对话停下来，中间还能增长的 token 数。对话停下来时，Roam 会另开一次压缩，
+ * 未完成的后台压缩随之作废，所以比 Roam 的默认值大，留出后台压缩所需的时间。
  */
 export const BACKGROUND_TOKENS = 100_000;
 
@@ -15,34 +15,52 @@ const DEFAULT_RESERVE_TOKENS = 16_384;
 /** 能设的最小阈值。压缩后仍会保留约 20K 最近的内容，加上系统提示词和摘要，再小就会反复压缩。 */
 export const MIN_THRESHOLD = 40_000;
 
+/** 一个模型的 token 数：开始压缩的位置，或停下来等的位置。 */
 export type Threshold = { readonly model: string; readonly tokens: number };
 
 /** 换算只用到的模型字段。 */
 export type ModelWindow = { readonly model: string; readonly contextWindow: number };
 
+/** 对话在窗口为 `contextWindow` 的模型上最晚停下来等的位置，也是 Roam 默认的位置。 */
+export function latestWait(contextWindow: number): number {
+	return Math.floor(contextWindow) - DEFAULT_RESERVE_TOKENS;
+}
+
 /** 没有设置阈值时，Roam 在窗口为 `contextWindow` 的模型上开始后台压缩的位置，也是能设的最大阈值。 */
 export function defaultThreshold(contextWindow: number): number {
-	return Math.floor(contextWindow) - DEFAULT_RESERVE_TOKENS - DEFAULT_BACKGROUND_TOKENS;
+	return latestWait(contextWindow) - DEFAULT_BACKGROUND_TOKENS;
+}
+
+/**
+ * 从 `tokens` 开始后台压缩时，对话停下来等的位置。`wait` 是单独设置的位置，没有设置或不大于 `tokens` 时取默认间隔。
+ * 窗口放不下时提前到 `latestWait`。
+ */
+export function waitPosition(contextWindow: number, tokens: number, wait?: number): number {
+	const wanted = wait === undefined || wait <= tokens ? tokens + BACKGROUND_TOKENS : wait;
+	return Math.min(wanted, latestWait(contextWindow));
 }
 
 /**
  * Roam 的 `compaction.modelOverrides`，键为「供应商 ID/模型 ID」。`reserveTokens` 决定停下来等的位置，后台压缩比它早
- * `backgroundTokens` 开始，所以要从预留里减去这一段。窗口放不下完整的 `BACKGROUND_TOKENS` 时，预留取默认值，其余都留给后台压缩。
- * 阈值达到或超过默认位置的模型不写覆盖项，沿用 Roam 的默认值。
+ * `backgroundTokens` 开始。阈值达到或超过默认位置的模型不写覆盖项，沿用 Roam 的默认值。
  */
 export function overridesFor(
 	thresholds: readonly Threshold[],
+	waits: readonly Threshold[],
 	providers: readonly { readonly provider: string; readonly models: readonly ModelWindow[] }[],
 ): Record<string, { reserveTokens: number; backgroundTokens: number }> {
 	const tokensOf = new Map(thresholds.map(({ model, tokens }) => [model, tokens]));
+	const waitOf = new Map(waits.map(({ model, tokens }) => [model, tokens]));
 	const overrides: Record<string, { reserveTokens: number; backgroundTokens: number }> = {};
 	for (const { provider, models } of providers) {
 		for (const { model, contextWindow } of models) {
 			const tokens = tokensOf.get(model);
 			if (tokens === undefined || tokens >= defaultThreshold(contextWindow)) continue;
-			const rest = Math.floor(contextWindow) - tokens;
-			const backgroundTokens = Math.min(BACKGROUND_TOKENS, rest - DEFAULT_RESERVE_TOKENS);
-			overrides[`${provider}/${model}`] = { reserveTokens: rest - backgroundTokens, backgroundTokens };
+			const wait = waitPosition(contextWindow, tokens, waitOf.get(model));
+			overrides[`${provider}/${model}`] = {
+				reserveTokens: Math.floor(contextWindow) - wait,
+				backgroundTokens: wait - tokens,
+			};
 		}
 	}
 	return overrides;

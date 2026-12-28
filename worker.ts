@@ -24,8 +24,12 @@ export default defineFacet((host) => {
 		const settings = object.writable<RunSettings>({});
 		object.contribute(HarnessSettings, settings);
 		let thresholds: readonly Threshold[] = [];
+		let waits: readonly Threshold[] = [];
 		const setThresholds = (value: readonly Threshold[]): void => {
 			thresholds = value;
+		};
+		const setWaits = (value: readonly Threshold[]): void => {
+			waits = value;
 		};
 		const windows = new Map<string, readonly ModelWindow[]>();
 		// 插件重载或关闭时先停止跟随，之后 `settings` 不能再写。
@@ -36,7 +40,7 @@ export default defineFacet((host) => {
 		);
 		const publish = (): void => {
 			const providers = [...windows].map(([provider, models]) => ({ provider, models }));
-			const modelOverrides = overridesFor(thresholds, providers);
+			const modelOverrides = overridesFor(thresholds, waits, providers);
 			// `compaction` 只能由一个插件设置。没有要覆盖的模型时不占用。
 			settings.set(Object.keys(modelOverrides).length === 0 ? {} : { compaction: { modelOverrides } });
 		};
@@ -45,9 +49,13 @@ export default defineFacet((host) => {
 			const ref = things.at(-1)?.ref;
 			const read = withTicks(ref, "read");
 			const follows =
-				ref === undefined || read === undefined ? [] : [follow(ref.state, read.thresholds, setThresholds)];
+				ref === undefined || read === undefined
+					? []
+					: [follow(ref.state, read.thresholds, setThresholds), follow(ref.state, read.waits, setWaits)];
 			return following(life.context, follows, publish, () => {
-				if (read === undefined) setThresholds([]);
+				if (read !== undefined) return;
+				setThresholds([]);
+				setWaits([]);
 			});
 		});
 		thingHarness(object, ModelProvider, (things) =>

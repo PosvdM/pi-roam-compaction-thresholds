@@ -1,9 +1,23 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
+import {
+	arr,
+	BACKGROUND_CONTEXT as context,
+	editor,
+	int,
+	method,
+	nul,
+	obj,
+	str,
+	union,
+	until,
+	viewer,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { ThresholdsKind } from "../contract.ts";
+import { messages } from "../messages.ts";
 import { thresholdsPlugin } from "../plugin.ts";
 import server from "../server.ts";
 
@@ -19,8 +33,11 @@ it("逐个模型设置、修改和删除，同时写入互不覆盖", async () =
 	const thing = await k.thingIn(k.pi);
 	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "editor");
 	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
-		await Promise.all([ref.set!({ model: "b", tokens: 60_000 }, ctx), ref.set!({ model: "a", tokens: 50_000 }, ctx)]);
-		await ref.set!({ model: "b", tokens: 70_000 }, ctx);
+		await Promise.all([
+			ref.set!({ model: "b", tokens: 60_000, wait: null }, ctx),
+			ref.set!({ model: "a", tokens: 50_000, wait: null }, ctx),
+		]);
+		await ref.set!({ model: "b", tokens: 70_000, wait: null }, ctx);
 		const both = await until(
 			ref.thresholds!,
 			(all) => all.length === 2 && all[1]!.tokens === 70_000,
@@ -30,15 +47,69 @@ it("逐个模型设置、修改和删除，同时写入互不覆盖", async () =
 			{ model: "a", tokens: 50_000 },
 			{ model: "b", tokens: 70_000 },
 		]);
-		await ref.set!({ model: "a", tokens: null }, ctx);
+		await ref.set!({ model: "a", tokens: null, wait: null }, ctx);
 		await until(ref.thresholds!, (all) => all.length === 1, within("删除", ctx));
-		await assert.rejects(ref.set!({ model: "a", tokens: 1_000 }, ctx));
+		await assert.rejects(ref.set!({ model: "a", tokens: 1_000, wait: null }, ctx));
 	});
+});
+
+it("停下来等的位置单独保存，清空后恢复默认，随阈值一起删除", async () => {
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi);
+	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "editor");
+	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+		const waits = (count: number) => until(ref.waits!, (all) => all.length === count, within(`${count} 项`, ctx));
+		await ref.set!({ model: "a", tokens: 50_000, wait: 60_000 }, ctx);
+		await ref.set!({ model: "b", tokens: 50_000, wait: 90_000 }, ctx);
+		assert.deepEqual(await waits(2), [
+			{ model: "a", tokens: 60_000 },
+			{ model: "b", tokens: 90_000 },
+		]);
+		await ref.set!({ model: "a", tokens: 50_000, wait: null }, ctx);
+		assert.deepEqual(await waits(1), [{ model: "b", tokens: 90_000 }]);
+		await ref.set!({ model: "b", tokens: null, wait: 90_000 }, ctx);
+		await waits(0);
+		assert.deepEqual(ref.thresholds!.value, [{ model: "a", tokens: 50_000 }]);
+		await refused(ref.set!({ model: "a", tokens: 50_000, wait: 50_000 }, ctx), "invalid");
+		assert.deepEqual([ref.thresholds!.value, ref.waits!.value], [[{ model: "a", tokens: 50_000 }], []]);
+	});
+});
+
+/** 0.1.x 的设置，更新插件时已经打开的页面仍按它读写。 */
+const SettingsV1 = thresholdsPlugin.thing("settings", {
+	version: 1,
+	seed: { name: "Compaction thresholds", input: {} },
+	state: { thresholds: arr(obj({ model: str(), tokens: int() })) },
+	methods: {
+		set: method(
+			obj({ model: str({ min: 1, max: 512 }), tokens: union([int({ min: 40_000, max: 1_000_000_000 }), nul()]) }),
+		),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["thresholds"], atLeast: viewer },
+		edit: { label: messages.message("tickEdit"), for: "people", gives: ["read", "set"], atLeast: editor },
+	},
+});
+
+it("版本 1 的页面仍能读写阈值", async () => {
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi);
+	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "editor");
+	await k.host.root(
+		async (ctx) => {
+			const old = withTicks(await ctx.get(SettingsV1.contract, { workspace: k.pi, thing }), "edit")!;
+			await old.set({ model: "a", tokens: 50_000 }, ctx);
+			await until(old.thresholds, (all) => all[0]?.tokens === 50_000, within("版本 1 写入", ctx));
+		},
+		context,
+		{ principal: ann },
+	);
+	await k.holding(ann, k.pi, thing, async (ref) => assert.deepEqual(ref.waits!.value, []));
 });
 
 it("只读成员看得到，不能修改", async () => {
 	const ann = await k.person("Ann");
 	const thing = await k.thingIn(k.pi);
 	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "viewer");
-	assert.deepEqual(await k.granted(ann, k.pi, thing), ["read", "thresholds"]);
+	assert.deepEqual(await k.granted(ann, k.pi, thing), ["read", "thresholds", "waits"]);
 });

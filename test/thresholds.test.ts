@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { defaultThreshold, formatTokens, overridesFor, parseTokens } from "../thresholds.ts";
+import { defaultThreshold, formatTokens, latestWait, overridesFor, parseTokens } from "../thresholds.ts";
 
 const provider = (id: string, ...models: [string, number][]) => ({
 	provider: id,
@@ -9,8 +9,9 @@ const provider = (id: string, ...models: [string, number][]) => ({
 
 describe("换算", () => {
 	/** 开始后台压缩的位置，以及对话停下来等的位置。 */
-	const positions = (contextWindow: number, tokens: number) => {
-		const policy = overridesFor([{ model: "x", tokens }], [provider("p", ["x", contextWindow])])["p/x"]!;
+	const positions = (contextWindow: number, tokens: number, wait?: number) => {
+		const waits = wait === undefined ? [] : [{ model: "x", tokens: wait }];
+		const policy = overridesFor([{ model: "x", tokens }], waits, [provider("p", ["x", contextWindow])])["p/x"]!;
 		const blocking = contextWindow - policy.reserveTokens;
 		return [blocking - policy.backgroundTokens, blocking];
 	};
@@ -26,9 +27,22 @@ describe("换算", () => {
 		assert.deepEqual(positions(272_000, 200_000), [200_000, 255_616]);
 	});
 
+	it("单独设置了停下来等的位置时按设置，窗口放不下时最晚到 Roam 默认的位置", () => {
+		assert.deepEqual(positions(500_000, 250_000, 260_000), [250_000, 260_000]);
+		assert.deepEqual(positions(500_000, 250_000, 450_000), [250_000, 450_000]);
+		assert.deepEqual(positions(500_000, 250_000, latestWait(500_000)), [250_000, 483_616]);
+		assert.deepEqual(positions(300_000, 250_000, 450_000), [250_000, 283_616]);
+	});
+
+	it("停下来等的位置不大于开始压缩的位置时，按没有设置处理", () => {
+		assert.deepEqual(positions(500_000, 250_000, 250_000), [250_000, 350_000]);
+		assert.deepEqual(positions(500_000, 250_000, 200_000), [250_000, 350_000]);
+	});
+
 	it("同名模型按各供应商的窗口分别换算，没设的模型不写", () => {
 		const overrides = overridesFor(
 			[{ model: "a/x", tokens: 100_000 }],
+			[{ model: "y", tokens: 200_000 }],
 			[provider("p", ["a/x", 300_000], ["y", 300_000]), provider("q", ["a/x", 500_000])],
 		);
 		assert.deepEqual(Object.keys(overrides), ["p/a/x", "q/a/x"]);
@@ -38,7 +52,7 @@ describe("换算", () => {
 	it("阈值达到默认位置或窗口太小时，沿用 Roam 的默认值", () => {
 		const max = defaultThreshold(200_000);
 		const at = (tokens: number, contextWindow: number) =>
-			overridesFor([{ model: "x", tokens }], [provider("p", ["x", contextWindow])]);
+			overridesFor([{ model: "x", tokens }], [], [provider("p", ["x", contextWindow])]);
 		assert.deepEqual(at(max, 200_000), {});
 		assert.deepEqual(at(40_000, 32_000), {});
 		assert.deepEqual(at(max - 1, 200_000), { "p/x": { reserveTokens: 16_384, backgroundTokens: 32_769 } });
