@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "posvdm.compaction-thresholds",
-	"version": "0.1.3",
+	"version": "0.2.0",
 	"title": "Compaction Thresholds / 压缩阈值",
-	"description": "Sets, per model, how many tokens of context start automatic compaction. 按模型设置上下文到多少 token 时开始自动压缩。",
+	"description": "Sets, per model, how many tokens of context start automatic compaction and how many make the conversation wait for it. 按模型设置上下文到多少 token 时开始自动压缩，到多少时停下来等。",
 	"icon": "compress",
 	"requires": ["pi.harness", "pi.providers"]
 }

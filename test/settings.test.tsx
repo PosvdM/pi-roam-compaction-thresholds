@@ -44,10 +44,12 @@ function Settings() {
 
 let page: PageStandIns;
 let stored: ReturnType<typeof standInValue<Threshold[]>>;
+let waits: ReturnType<typeof standInValue<Threshold[]>>;
 let saving: PromiseWithResolvers<void>;
 beforeEach(async () => {
 	saving = Promise.withResolvers();
 	stored = standInValue<Threshold[]>([{ model: "gone", tokens: 50_000 }]);
+	waits = standInValue<Threshold[]>([]);
 	page = await pageStandIns(
 		{
 			builtIns: ["things", "transcript", "mentions", "preferences"],
@@ -60,10 +62,16 @@ beforeEach(async () => {
 			serve: [
 				standIn(ThresholdsKind, ({ self }) => ({
 					thresholds: () => stored.watch(self),
-					set: async ({ model, tokens }) => {
+					waits: () => waits.watch(self),
+					set: async ({ model, tokens, wait }) => {
 						if (model === "b-twin") await saving.promise;
-						const others = stored.value.filter((each) => each.model !== model);
-						stored.set(tokens === null ? others : [...others, { model, tokens }]);
+						for (const [list, value] of [
+							[stored, tokens],
+							[waits, wait],
+						] as const) {
+							const others = list.value.filter((each) => each.model !== model);
+							list.set(value === null ? others : [...others, { model, tokens: value }]);
+						}
 						return null;
 					},
 				})),
@@ -77,6 +85,8 @@ afterEach(() => page.close(context));
 
 const field = () =>
 	document.querySelector<HTMLInputElement>("input[data-threshold-tokens], [data-threshold-tokens] input");
+const waitField = () =>
+	document.querySelector<HTMLInputElement>("input[data-threshold-wait], [data-threshold-wait] input")!;
 async function pick(name: string): Promise<void> {
 	const row = await waitFor(() => {
 		const found = document.querySelector("[data-threshold-model]");
@@ -97,11 +107,54 @@ it("选模型、填 350K 保存，越界时说明范围，修改时带出原值�
 	await page.user.clear(field()!);
 	await page.user.type(field()!, "350K{Enter}");
 	await waitFor(() => assert.deepEqual(stored.value.at(-1), { model: "big", tokens: 350_000 }));
-	await page.screen.findByText("Compacts at 350K, 1M context");
+	await page.screen.findByText("Compacts at 350K, waits at 450K, 1M context");
 	await page.user.click(page.screen.getByLabelText("Change Big"));
 	await waitFor(() => assert.equal(field()?.value, "350K"));
 	await page.user.click(page.screen.getByLabelText("Remove gone"));
 	await waitFor(() => assert.deepEqual(stored.value, [{ model: "big", tokens: 350_000 }]));
+	assert.deepEqual(page.errors, []);
+});
+
+it("停下来等的位置可以留空或单独填写，越界时说明范围", async () => {
+	await pick("Big");
+	await waitFor(() => assert.ok(field() !== null));
+	assert.equal(waitField().placeholder, "");
+	await page.user.type(field()!, "250K");
+	await waitFor(() => assert.equal(waitField().placeholder, "350K"));
+	for (const wrong of ["250K", "990K"]) {
+		await page.user.clear(waitField());
+		await page.user.type(waitField(), `${wrong}{Enter}`);
+		await page.screen.findByText("To stop and wait, enter more than 250K and at most 983,616 tokens.");
+	}
+	assert.deepEqual(waits.value, []);
+	await page.user.clear(waitField());
+	await page.user.type(waitField(), "300K{Enter}");
+	await page.screen.findByText("Compacts at 250K, waits at 300K, 1M context");
+	assert.deepEqual(waits.value, [{ model: "big", tokens: 300_000 }]);
+
+	await page.user.click(page.screen.getByLabelText("Change Big"));
+	await waitFor(() => assert.equal(waitField().value, "300K"));
+	await page.user.clear(waitField());
+	await page.user.type(waitField(), "{Enter}");
+	await page.screen.findByText("Compacts at 250K, waits at 350K, 1M context");
+	assert.deepEqual(waits.value, []);
+	assert.deepEqual(page.errors, []);
+});
+
+it("停下来等的位置不大于阈值，或模型没有阈值时，不带到输入框", async () => {
+	stored.set([{ model: "big", tokens: 350_000 }]);
+	waits.set([
+		{ model: "big", tokens: 250_000 },
+		{ model: "b-twin", tokens: 90_000 },
+	]);
+	await page.screen.findByText("Compacts at 350K, waits at 450K, 1M context");
+	await page.user.click(page.screen.getByLabelText("Change Big"));
+	await waitFor(() => assert.equal(field()?.value, "350K"));
+	assert.equal(waitField().value, "");
+	assert.equal(waitField().placeholder, "450K");
+	await pick("Twin (b-twin)");
+	await waitFor(() => assert.equal(field()?.value, ""));
+	assert.equal(waitField().value, "");
 	assert.deepEqual(page.errors, []);
 });
 
@@ -119,7 +172,7 @@ it("同名模型附上 ID，保存期间不能改选", async () => {
 	const change = () => page.screen.getByLabelText<HTMLButtonElement>("Change Big");
 	await waitFor(() => assert.ok(change().disabled || change().getAttribute("aria-disabled") === "true"));
 	saving.resolve();
-	await page.screen.findByText("Compacts at 100K, 200K context");
+	await page.screen.findByText("Compacts at 100K, waits at 183,616, 200K context");
 	assert.deepEqual(stored.value.at(-1), { model: "b-twin", tokens: 100_000 });
 	await waitFor(() => assert.ok(field() === null));
 });

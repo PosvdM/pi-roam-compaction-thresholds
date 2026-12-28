@@ -18,9 +18,22 @@ import { type SessionModelsHold, useSessionModels } from "@earendil-works/pi-roa
 import { useMemo, useRef, useState } from "react";
 import type { ThresholdsKind } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { defaultThreshold, formatTokens, MIN_THRESHOLD, parseTokens } from "./thresholds.ts";
+import {
+	BACKGROUND_TOKENS,
+	defaultThreshold,
+	formatTokens,
+	latestWait,
+	MIN_THRESHOLD,
+	parseTokens,
+	type Threshold,
+	validWait,
+	waitPosition,
+} from "./thresholds.ts";
 
-export const SETTINGS_READ = ["thresholds"] as const;
+export const SETTINGS_READ = ["thresholds", "waits"] as const;
+
+/** 没有选模型时的输入。 */
+const EMPTY = { tokens: "", wait: "" };
 
 type Props = ThingSettingsProps<typeof ThresholdsKind, typeof SETTINGS_READ>;
 
@@ -32,7 +45,7 @@ type FormProps = Pick<Props, "held" | "readOnly"> & { readonly offered: SessionM
 
 export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 	const { t } = useMessages(messages);
-	const { thresholds } = held.data;
+	const { thresholds, waits } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const rows = offered.kind === "ready" ? offered.rows : undefined;
@@ -46,7 +59,7 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 		return byId;
 	}, [rows]);
 	const [picked, setPicked] = useState("");
-	const [draft, setDraft] = useState("");
+	const [draft, setDraft] = useState(EMPTY);
 	const [problem, setProblem] = useState<string>();
 	const latest = useRef(draft);
 	latest.current = draft;
@@ -59,33 +72,42 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 		return shared ? `${name} (${model})` : name;
 	};
 	const pick = (model: string) => {
-		const current = thresholds.find((each) => each.model === model);
+		const tokens = tokensOf(thresholds, model);
 		setPicked(model);
-		setDraft(current === undefined ? "" : formatTokens(current.tokens));
+		setDraft({ tokens: textOf(tokens), wait: textOf(validWait(tokens, tokensOf(waits, model))) });
+		setProblem(undefined);
+	};
+	const type = (change: Partial<typeof draft>) => {
+		setDraft((current) => ({ ...current, ...change }));
 		setProblem(undefined);
 	};
 	const describe = (model: string, tokens: number) => {
-		const info = models.get(model);
-		if (info === undefined) return t(rows === undefined ? "rowLoading" : "rowUnknown", formatTokens(tokens));
-		const key = tokens < defaultThreshold(info.contextWindow) ? "row" : "rowDefault";
-		return t(key, formatTokens(tokens), formatTokens(info.contextWindow));
+		const contextWindow = models.get(model)?.contextWindow;
+		const start = formatTokens(tokens);
+		if (contextWindow === undefined) return t(rows === undefined ? "rowLoading" : "rowUnknown", start);
+		if (tokens >= defaultThreshold(contextWindow)) return t("rowDefault", start, formatTokens(contextWindow));
+		const wait = waitPosition(contextWindow, tokens, tokensOf(waits, model));
+		return t("row", start, formatTokens(wait), formatTokens(contextWindow));
 	};
-	const info = models.get(picked);
-	const max = info === undefined ? undefined : defaultThreshold(info.contextWindow);
-	const settable = max !== undefined && max > MIN_THRESHOLD;
+	const contextWindow = models.get(picked)?.contextWindow;
+	const max = contextWindow === undefined ? undefined : defaultThreshold(contextWindow);
+	const settable = contextWindow !== undefined && max !== undefined && max > MIN_THRESHOLD;
+	const start = parseTokens(draft.tokens);
+	const startInRange = start !== undefined && max !== undefined && start >= MIN_THRESHOLD && start < max;
 	const save = async () => {
-		if (edit === undefined || max === undefined || !settable || action.pending || draft.trim() === "") return;
-		const tokens = parseTokens(draft);
-		if (tokens === undefined) return setProblem(t("notNumber"));
-		if (tokens < MIN_THRESHOLD || tokens >= max)
-			return setProblem(t("outOfRange", formatTokens(MIN_THRESHOLD), formatTokens(max)));
+		if (edit === undefined || !settable || action.pending || draft.tokens.trim() === "") return;
+		const wait = draft.wait.trim() === "" ? null : parseTokens(draft.wait);
+		if (start === undefined || wait === undefined) return setProblem(t("notNumber"));
+		if (!startInRange) return setProblem(t("outOfRange", formatTokens(MIN_THRESHOLD), formatTokens(max)));
+		if (wait !== null && (wait <= start || wait > latestWait(contextWindow)))
+			return setProblem(t("waitOutOfRange", formatTokens(start), formatTokens(latestWait(contextWindow))));
 		setProblem(undefined);
-		const result = await action.run((ctx) => edit.set({ model: picked, tokens }, ctx));
+		const result = await action.run((ctx) => edit.set({ model: picked, tokens: start, wait }, ctx));
 		if (result.kind !== "done") return;
 		// 保存期间继续输入的内容要保留。
 		if (latest.current !== draft) return;
 		setPicked("");
-		setDraft("");
+		setDraft(EMPTY);
 	};
 
 	return (
@@ -116,7 +138,9 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 										aria-label={t("remove", nameOf(model))}
 										semantic="negative"
 										disabled={action.pending}
-										onClick={() => void action.run((ctx) => edit.set({ model, tokens: null }, ctx))}
+										onClick={() =>
+											void action.run((ctx) => edit.set({ model, tokens: null, wait: null }, ctx))
+										}
 									>
 										<CloseIcon />
 									</IconButton>
@@ -142,29 +166,38 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 							/>
 						)}
 						{settable ? (
-							<InputRow
-								data={{ "data-threshold-tokens": "" }}
-								label={t("tokens")}
-								placeholder="350K"
-								value={draft}
-								onChange={(value) => {
-									setDraft(value);
-									setProblem(undefined);
-								}}
-								onSubmit={() => void save()}
-							/>
+							<>
+								<InputRow
+									data={{ "data-threshold-tokens": "" }}
+									label={t("tokens")}
+									description={t("range", formatTokens(MIN_THRESHOLD), formatTokens(max))}
+									placeholder="350K"
+									value={draft.tokens}
+									onChange={(tokens) => type({ tokens })}
+									onSubmit={() => void save()}
+								/>
+								<InputRow
+									data={{ "data-threshold-wait": "" }}
+									label={t("wait")}
+									description={t(
+										"waitRange",
+										formatTokens(latestWait(contextWindow)),
+										formatTokens(BACKGROUND_TOKENS),
+									)}
+									placeholder={startInRange ? formatTokens(waitPosition(contextWindow, start)) : undefined}
+									value={draft.wait}
+									onChange={(wait) => type({ wait })}
+									onSubmit={() => void save()}
+								/>
+							</>
 						) : null}
 					</RowList>
-					{max === undefined ? null : (
-						<RowNote>
-							{settable ? t("range", formatTokens(MIN_THRESHOLD), formatTokens(max)) : t("tooSmall")}
-						</RowNote>
-					)}
+					{contextWindow === undefined || settable ? null : <RowNote>{t("tooSmall")}</RowNote>}
 					{settable ? (
 						<Stack align="end">
 							<Button
 								hierarchy="secondary"
-								disabled={draft.trim() === ""}
+								disabled={draft.tokens.trim() === ""}
 								pending={action.pending}
 								onClick={() => void save()}
 							>
@@ -183,4 +216,14 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 			/>
 		</Stack>
 	);
+}
+
+/** `list` 中 `model` 的 token 数，没有时为 `undefined`。 */
+function tokensOf(list: readonly Threshold[], model: string): number | undefined {
+	return list.find((each) => each.model === model)?.tokens;
+}
+
+/** 输入框里的 token 数，没有时为空。 */
+function textOf(tokens: number | undefined): string {
+	return tokens === undefined ? "" : formatTokens(tokens);
 }

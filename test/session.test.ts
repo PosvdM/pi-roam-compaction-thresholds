@@ -132,13 +132,13 @@ async function send(session: SessionId, text: string): Promise<void> {
 	});
 }
 
-async function setThreshold(tokens: number | null): Promise<void> {
+async function setThreshold(tokens: number | null, wait: number | null = null): Promise<void> {
 	await (await t.client(await owner(t, context), context)).root(async (ctx) => {
 		const list = await ctx.get(ThingsList, { workspace: await piOf(), kind: ThresholdsKind.name, from: "" });
 		const { rows } = await until(list.list, (now) => now.rows.length > 0, within("压缩阈值设置", ctx));
 		const thing = idOf(ThresholdsKind, rows[0]!)!;
 		const ref = await ctx.get(ThresholdsKind.contract, { workspace: await piOf(), thing });
-		await withTicks(ref, "edit")!.set({ model: MODEL, tokens }, ctx);
+		await withTicks(ref, "edit")!.set({ model: MODEL, tokens, wait }, ctx);
 	}, context);
 }
 
@@ -181,10 +181,9 @@ it("后台压缩没做完时上下文继续增长，会话照常回答，不重�
 	summaryGate = slow.promise;
 	try {
 		const session = await newSession();
-		for (let turn = 0; summaries() === before; turn++) {
-			assert.ok(turn < 12, "超过阈值后没有触发压缩");
-			await send(session, LONG);
-		}
+		// 发完后超过 150K，开始后台压缩。
+		for (let turn = 0; turn < 10; turn++) await send(session, LONG);
+		await waitForSummary(before + 1);
 		// 再增长约 50K，超过 Roam 默认的 32K 间隔。
 		for (let turn = 0; turn < 3; turn++) await send(session, LONG);
 		assert.equal(summaries(), before + 1);
@@ -193,6 +192,37 @@ it("后台压缩没做完时上下文继续增长，会话照常回答，不重�
 		await send(session, "after");
 		assert.ok(requests.at(-1)!.includes(SUMMARY), "后续请求带上后台压缩的摘要");
 		assert.equal(summaries(), before + 1);
+	} finally {
+		slow.resolve();
+		summaryGate = Promise.resolve();
+	}
+	assert.deepEqual(t.errors, []);
+});
+
+it("停下来等的位置对已打开的会话生效，超过时后台压缩还没做完，对话停下来等压缩完成再继续", async () => {
+	await setThreshold(60_000);
+	const before = summaries();
+	const slow = Promise.withResolvers<void>();
+	summaryGate = slow.promise;
+	try {
+		const session = await newSession();
+		// 发完后超过 60K，开始后台压缩。
+		for (let turn = 0; turn < 4; turn++) await send(session, LONG);
+		await waitForSummary(before + 1);
+		await setThreshold(60_000, 90_000);
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		// 再增长约 30K，超过 90K，但没有超过默认的 100K 间隔。
+		const growing = send(session, LONG).then(() => send(session, LONG));
+		await Promise.race([growing, waitForSummary(before + 2)]);
+		assert.equal(summaries(), before + 2, "对话停下来时另开一次压缩");
+		const sent = requests.length;
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		assert.equal(requests.length, sent, "压缩完成前对话不发请求");
+		slow.resolve();
+		await growing;
+		const last = requests.filter((body) => !isSummary(body)).at(-1)!;
+		assert.ok(last.includes(SUMMARY), "压缩完成后带上摘要继续");
+		assert.equal(summaries(), before + 2);
 	} finally {
 		slow.resolve();
 		summaryGate = Promise.resolve();
