@@ -30,7 +30,14 @@ export default defineFacet((host) => {
 				set: async ({ model, tokens, wait }, ctx) => {
 					if (tokens !== null && wait !== null && wait <= tokens)
 						throw invalid("args", "compaction-thresholds: wait must be greater than tokens");
-					await thresholds.update((current) => replaced(current, model, tokens), ctx);
+					await thresholds.update((current) => {
+						const next = replaced(current, model, tokens);
+						if (tokens !== null && next.length > THRESHOLDS_MAX)
+							throw invalid("args", `compaction-thresholds: at most ${THRESHOLDS_MAX} models`, {
+								message: messages.message("tooMany"),
+							});
+						return next;
+					}, ctx);
 					return waits.update((current) => replaced(current, model, tokens === null ? null : wait), ctx);
 				},
 			};
@@ -42,9 +49,5 @@ export default defineFacet((host) => {
 function replaced(current: readonly Threshold[], model: string, tokens: number | null): Threshold[] {
 	const others = current.filter((each) => each.model !== model).map((each) => ({ ...each }));
 	if (tokens === null) return others;
-	if (others.length >= THRESHOLDS_MAX)
-		throw invalid("args", `compaction-thresholds: at most ${THRESHOLDS_MAX} models`, {
-			message: messages.message("tooMany"),
-		});
 	return [...others, { model, tokens }].sort((a, b) => (a.model < b.model ? -1 : 1));
 }

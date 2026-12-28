@@ -31,13 +31,14 @@ export function defaultThreshold(contextWindow: number): number {
 	return latestWait(contextWindow) - DEFAULT_BACKGROUND_TOKENS;
 }
 
-/**
- * 从 `tokens` 开始后台压缩时，对话停下来等的位置。`wait` 是单独设置的位置，没有设置或不大于 `tokens` 时取默认间隔。
- * 窗口放不下时提前到 `latestWait`。
- */
+/** 单独设置的停下来等的位置 `wait`。没有设置，或不大于开始压缩的位置 `tokens` 时为 `undefined`，即使用默认间隔。 */
+export function validWait(tokens: number | undefined, wait: number | undefined): number | undefined {
+	return tokens === undefined || wait === undefined || wait <= tokens ? undefined : wait;
+}
+
+/** 从 `tokens` 开始后台压缩时，对话停下来等的位置。`wait` 是单独设置的位置。窗口放不下时提前到 `latestWait`。 */
 export function waitPosition(contextWindow: number, tokens: number, wait?: number): number {
-	const wanted = wait === undefined || wait <= tokens ? tokens + BACKGROUND_TOKENS : wait;
-	return Math.min(wanted, latestWait(contextWindow));
+	return Math.min(validWait(tokens, wait) ?? tokens + BACKGROUND_TOKENS, latestWait(contextWindow));
 }
 
 /**

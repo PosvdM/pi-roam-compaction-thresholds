@@ -141,6 +141,23 @@ it("停下来等的位置可以留空或单独填写，越界时说明范围", a
 	assert.deepEqual(page.errors, []);
 });
 
+it("停下来等的位置不大于阈值，或模型没有阈值时，不带到输入框", async () => {
+	stored.set([{ model: "big", tokens: 350_000 }]);
+	waits.set([
+		{ model: "big", tokens: 250_000 },
+		{ model: "b-twin", tokens: 90_000 },
+	]);
+	await page.screen.findByText("Compacts at 350K, waits at 450K, 1M context");
+	await page.user.click(page.screen.getByLabelText("Change Big"));
+	await waitFor(() => assert.equal(field()?.value, "350K"));
+	assert.equal(waitField().value, "");
+	assert.equal(waitField().placeholder, "450K");
+	await pick("Twin (b-twin)");
+	await waitFor(() => assert.equal(field()?.value, ""));
+	assert.equal(waitField().value, "");
+	assert.deepEqual(page.errors, []);
+});
+
 it("窗口太小的模型不能设置", async () => {
 	await pick("Small");
 	await page.screen.findByText(/too small for a threshold/);

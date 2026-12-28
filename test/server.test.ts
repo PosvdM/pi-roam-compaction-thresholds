@@ -16,7 +16,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
-import { ThresholdsKind } from "../contract.ts";
+import { THRESHOLDS_MAX, ThresholdsKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { thresholdsPlugin } from "../plugin.ts";
 import server from "../server.ts";
@@ -75,6 +75,24 @@ it("停下来等的位置单独保存，清空后恢复默认，随阈值一起�
 	});
 });
 
+it("列表已满时不能再加模型，两项都不写入，已有的仍能修改和删除", async () => {
+	const ann = await k.person("Ann");
+	const thing = await k.thingIn(k.pi);
+	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "editor");
+	await k.holding(ann, k.pi, thing, async (ref, ctx) => {
+		const models = () => [ref.thresholds!, ref.waits!].map(({ value }) => value.map(({ model }) => model));
+		for (let i = 0; i < THRESHOLDS_MAX; i++) await ref.set!({ model: `m${i}`, tokens: 50_000, wait: 60_000 }, ctx);
+		await refused(ref.set!({ model: "more", tokens: 50_000, wait: 60_000 }, ctx), "invalid");
+		await ref.set!({ model: "m0", tokens: 70_000, wait: 80_000 }, ctx);
+		await until(ref.waits!, (all) => all[0]!.tokens === 80_000, within("修改", ctx));
+		for (const list of models()) assert.deepEqual([list.length, list.includes("more")], [THRESHOLDS_MAX, false]);
+		await ref.set!({ model: "m1", tokens: null, wait: null }, ctx);
+		await ref.set!({ model: "more", tokens: 50_000, wait: 60_000 }, ctx);
+		await until(ref.waits!, (all) => all.some(({ model }) => model === "more"), within("删除后加上", ctx));
+		for (const list of models()) assert.deepEqual([list.length, list.includes("m1")], [THRESHOLDS_MAX, false]);
+	});
+});
+
 /** 0.1.x 的设置，更新插件时已经打开的页面仍按它读写。 */
 const SettingsV1 = thresholdsPlugin.thing("settings", {
 	version: 1,
@@ -91,10 +109,11 @@ const SettingsV1 = thresholdsPlugin.thing("settings", {
 	},
 });
 
-it("版本 1 的页面仍能读写阈值", async () => {
+it("版本 1 的页面仍能读写阈值，保存时清除停下来等的位置", async () => {
 	const ann = await k.person("Ann");
 	const thing = await k.thingIn(k.pi);
 	await k.role(k.pi, thing, { kind: "person", person: ann.person }, "editor");
+	await k.holding(ann, k.pi, thing, (ref, ctx) => ref.set!({ model: "a", tokens: 60_000, wait: 90_000 }, ctx));
 	await k.host.root(
 		async (ctx) => {
 			const old = withTicks(await ctx.get(SettingsV1.contract, { workspace: k.pi, thing }), "edit")!;

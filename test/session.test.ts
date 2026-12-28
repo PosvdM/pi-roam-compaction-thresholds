@@ -200,19 +200,22 @@ it("后台压缩没做完时上下文继续增长，会话照常回答，不重�
 	assert.deepEqual(t.errors, []);
 });
 
-it("超过单独设置的位置时后台压缩还没做完，对话停下来，等压缩完成再继续", async () => {
-	await setThreshold(60_000, 80_000);
+it("停下来等的位置对已打开的会话生效，超过时后台压缩还没做完，对话停下来等压缩完成再继续", async () => {
+	await setThreshold(60_000);
 	const before = summaries();
 	const slow = Promise.withResolvers<void>();
 	summaryGate = slow.promise;
 	try {
 		const session = await newSession();
-		for (let turn = 0; summaries() === before; turn++) {
-			assert.ok(turn < 6, "超过阈值后没有触发压缩");
-			await send(session, LONG);
-		}
-		// 再增长约 30K，超过 80K，但没有超过默认的 100K 间隔。
-		const growing = send(session, LONG).then(() => send(session, LONG));
+		// 约 64K，开始后台压缩。
+		for (let turn = 0; turn < 4; turn++) await send(session, LONG);
+		await waitForSummary(before + 1);
+		await setThreshold(60_000, 90_000);
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		// 再增长约 45K，超过 90K，但没有超过默认的 100K 间隔。
+		const growing = (async () => {
+			for (let turn = 0; turn < 3; turn++) await send(session, LONG);
+		})();
 		await Promise.race([growing, waitForSummary(before + 2)]);
 		assert.equal(summaries(), before + 2, "对话停下来时另开一次压缩");
 		const sent = requests.length;

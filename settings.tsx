@@ -26,6 +26,7 @@ import {
 	MIN_THRESHOLD,
 	parseTokens,
 	type Threshold,
+	validWait,
 	waitPosition,
 } from "./thresholds.ts";
 
@@ -71,8 +72,9 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 		return shared ? `${name} (${model})` : name;
 	};
 	const pick = (model: string) => {
+		const tokens = tokensOf(thresholds, model);
 		setPicked(model);
-		setDraft({ tokens: textOf(thresholds, model), wait: textOf(waits, model) });
+		setDraft({ tokens: textOf(tokens), wait: textOf(validWait(tokens, tokensOf(waits, model))) });
 		setProblem(undefined);
 	};
 	const type = (change: Partial<typeof draft>) => {
@@ -91,12 +93,12 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 	const max = contextWindow === undefined ? undefined : defaultThreshold(contextWindow);
 	const settable = contextWindow !== undefined && max !== undefined && max > MIN_THRESHOLD;
 	const start = parseTokens(draft.tokens);
+	const startInRange = start !== undefined && max !== undefined && start >= MIN_THRESHOLD && start < max;
 	const save = async () => {
 		if (edit === undefined || !settable || action.pending || draft.tokens.trim() === "") return;
 		const wait = draft.wait.trim() === "" ? null : parseTokens(draft.wait);
 		if (start === undefined || wait === undefined) return setProblem(t("notNumber"));
-		if (start < MIN_THRESHOLD || start >= max)
-			return setProblem(t("outOfRange", formatTokens(MIN_THRESHOLD), formatTokens(max)));
+		if (!startInRange) return setProblem(t("outOfRange", formatTokens(MIN_THRESHOLD), formatTokens(max)));
 		if (wait !== null && (wait <= start || wait > latestWait(contextWindow)))
 			return setProblem(t("waitOutOfRange", formatTokens(start), formatTokens(latestWait(contextWindow))));
 		setProblem(undefined);
@@ -182,9 +184,7 @@ export function ThresholdsForm({ held, readOnly, offered }: FormProps) {
 										formatTokens(latestWait(contextWindow)),
 										formatTokens(BACKGROUND_TOKENS),
 									)}
-									placeholder={
-										start === undefined ? undefined : formatTokens(waitPosition(contextWindow, start))
-									}
+									placeholder={startInRange ? formatTokens(waitPosition(contextWindow, start)) : undefined}
 									value={draft.wait}
 									onChange={(wait) => type({ wait })}
 									onSubmit={() => void save()}
@@ -223,8 +223,7 @@ function tokensOf(list: readonly Threshold[], model: string): number | undefined
 	return list.find((each) => each.model === model)?.tokens;
 }
 
-/** `tokensOf` 的显示形式，没有时为空。 */
-function textOf(list: readonly Threshold[], model: string): string {
-	const tokens = tokensOf(list, model);
+/** 输入框里的 token 数，没有时为空。 */
+function textOf(tokens: number | undefined): string {
 	return tokens === undefined ? "" : formatTokens(tokens);
 }
