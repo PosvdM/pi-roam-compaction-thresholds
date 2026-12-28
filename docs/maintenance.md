@@ -2,9 +2,16 @@
 
 ## 换算
 
-Pi Roam 的压缩策略有两个位置：上下文超过 `contextWindow - reserveTokens` 时，请求等压缩完成；比它早 `backgroundTokens` 时开始后台压缩。用户填写的阈值对应后者，因此 `thresholds.ts` 按 `reserveTokens = contextWindow - 阈值 - 32768` 换算，并明确写出 `backgroundTokens: 32768`。
+Pi Roam 的压缩策略有两个位置：上下文超过 `contextWindow - reserveTokens` 时，对话停下来等压缩完成；比它早 `backgroundTokens` 时开始后台压缩。用户填写的阈值对应后者。
 
-Pi Roam 默认的 `reserveTokens` 是 16384，所以默认在 `contextWindow - 49152` 开始后台压缩。阈值达到这个位置时不写覆盖项，效果就是默认行为，不会让预留空间小于默认值。这三个数取自 `@earendil-works/pi-durable` 的默认压缩策略，升级 Pi Roam 时需核对。
+Pi Roam 的多次压缩互不协调：对话需要停下来等时，即使后台压缩尚未完成，也会另开一次压缩。后一次的摘要写入对话后，后台那次的摘要作废，但两次摘要请求都会计费。为了让后台压缩有时间完成，`thresholds.ts` 将两个位置的间隔设为 100000（`BACKGROUND_TOKENS`），大于 Pi Roam 默认的 32768：
+
+- `backgroundTokens = min(100000, contextWindow - 16384 - 阈值)`
+- `reserveTokens = contextWindow - 阈值 - backgroundTokens`
+
+阈值接近上下文上限、放不下完整的间隔时，`reserveTokens` 保持默认的 16384，对话停下来等的位置与 Pi Roam 的默认位置相同。
+
+Pi Roam 默认的 `reserveTokens` 是 16384，`backgroundTokens` 是 32768，所以默认在 `contextWindow - 49152` 开始后台压缩。阈值达到这个位置时不写覆盖项，效果就是默认行为，不会让预留空间小于默认值。这两个默认值取自 `@earendil-works/pi-durable` 的默认压缩策略，升级 Pi Roam 时需核对，并确认多次压缩是否仍互不协调。
 
 最小阈值 40,000 是为了避免反复压缩：压缩后仍保留约 20K 最近的内容（`keepRecentTokens`），另有系统提示词和摘要。
 

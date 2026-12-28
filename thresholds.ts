@@ -1,7 +1,13 @@
 // 阈值和 Roam 压缩设置之间的换算。
 
-/** 从开始后台压缩到必须停下来等压缩完成，中间还能增长的 token 数。取 Roam 的默认值。 */
-export const BACKGROUND_TOKENS = 32_768;
+/**
+ * 从开始后台压缩到对话必须停下来等待，中间还能增长的 token 数。对话停下来时，Roam 会另开一次压缩，未完成的后台压缩随之作废，
+ * 所以比 Roam 的默认值大，留出后台压缩所需的时间。
+ */
+export const BACKGROUND_TOKENS = 100_000;
+
+/** Roam 默认的 `backgroundTokens`。 */
+const DEFAULT_BACKGROUND_TOKENS = 32_768;
 
 /** Roam 默认为回答预留的 token 数。预留更少时，摘要和回答可能放不下。 */
 const DEFAULT_RESERVE_TOKENS = 16_384;
@@ -16,12 +22,13 @@ export type ModelWindow = { readonly model: string; readonly contextWindow: numb
 
 /** 没有设置阈值时，Roam 在窗口为 `contextWindow` 的模型上开始后台压缩的位置，也是能设的最大阈值。 */
 export function defaultThreshold(contextWindow: number): number {
-	return Math.floor(contextWindow) - DEFAULT_RESERVE_TOKENS - BACKGROUND_TOKENS;
+	return Math.floor(contextWindow) - DEFAULT_RESERVE_TOKENS - DEFAULT_BACKGROUND_TOKENS;
 }
 
 /**
  * Roam 的 `compaction.modelOverrides`，键为「供应商 ID/模型 ID」。`reserveTokens` 决定停下来等的位置，后台压缩比它早
- * `backgroundTokens` 开始，所以要从预留里减去这一段。阈值达到或超过默认位置的模型不写覆盖项，沿用 Roam 的默认值。
+ * `backgroundTokens` 开始，所以要从预留里减去这一段。窗口放不下完整的 `BACKGROUND_TOKENS` 时，预留取默认值，其余都留给后台压缩。
+ * 阈值达到或超过默认位置的模型不写覆盖项，沿用 Roam 的默认值。
  */
 export function overridesFor(
 	thresholds: readonly Threshold[],
@@ -33,10 +40,9 @@ export function overridesFor(
 		for (const { model, contextWindow } of models) {
 			const tokens = tokensOf.get(model);
 			if (tokens === undefined || tokens >= defaultThreshold(contextWindow)) continue;
-			overrides[`${provider}/${model}`] = {
-				reserveTokens: Math.floor(contextWindow) - tokens - BACKGROUND_TOKENS,
-				backgroundTokens: BACKGROUND_TOKENS,
-			};
+			const rest = Math.floor(contextWindow) - tokens;
+			const backgroundTokens = Math.min(BACKGROUND_TOKENS, rest - DEFAULT_RESERVE_TOKENS);
+			overrides[`${provider}/${model}`] = { reserveTokens: rest - backgroundTokens, backgroundTokens };
 		}
 	}
 	return overrides;

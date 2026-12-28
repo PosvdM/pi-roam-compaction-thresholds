@@ -39,7 +39,7 @@ try {
   dest="$HOME/.config/pi/plugins/pi-roam-compaction-thresholds"
   archive=$(mktemp)
   trap 'rm -f "$archive"' EXIT
-  curl -fsSL https://registry.npmjs.org/pi-roam-compaction-thresholds/-/pi-roam-compaction-thresholds-0.1.2.tgz -o "$archive"
+  curl -fsSL https://registry.npmjs.org/pi-roam-compaction-thresholds/-/pi-roam-compaction-thresholds-0.1.3.tgz -o "$archive"
   mkdir -p "$HOME/.config/pi/plugins"
   mkdir "$dest"
   tar -xzf "$archive" -C "$dest" --strip-components=1
@@ -52,7 +52,7 @@ try {
 
 打开 Global 里的 Compaction thresholds，选择模型，填写开始压缩的 token 数，如 `350000` 或 `350K`。保存后对已打开的会话同样生效。安装后不设置任何阈值时，压缩行为和 Pi Roam 默认的一样。
 
-- 上下文超过阈值后，下一次请求时开始在后台压缩，对话可以继续。如果再增长约 32K 仍未压缩完，下一次请求会等压缩完成。
+- 上下文超过阈值后，下一次请求时开始在后台压缩，对话可以继续。如果再增长约 100K 仍未压缩完，Pi Roam 会重新压缩一次，对话停下来等它完成，未完成的后台压缩作废。阈值接近上下文上限时，这个间隔会缩短，最短约 32K。
 - 阈值不能小于 40,000，并且要小于 Pi Roam 默认开始压缩的位置（上下文上限减去约 49K）。模型的上下文上限变小、使阈值超出这个范围时，该模型恢复使用默认值。
 - 阈值按模型 ID 保存。不同供应商中 ID 相同的模型共用一个阈值，ID 不同时即使名称相同也要分别设置。换用新版本的模型后需要重新设置。
 - 设置界面列出 Global 中的供应商提供的模型。只加在下级工作区的供应商，其模型不会出现在列表里。

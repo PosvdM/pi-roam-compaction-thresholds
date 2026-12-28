@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BACKGROUND_TOKENS, defaultThreshold, formatTokens, overridesFor, parseTokens } from "../thresholds.ts";
+import { defaultThreshold, formatTokens, overridesFor, parseTokens } from "../thresholds.ts";
 
 const provider = (id: string, ...models: [string, number][]) => ({
 	provider: id,
@@ -8,24 +8,28 @@ const provider = (id: string, ...models: [string, number][]) => ({
 });
 
 describe("换算", () => {
-	it("后台压缩从阈值开始，再涨 32K 才停下来等", () => {
-		const windows: [string, number, number][] = [
-			["opus", 1_000_000, 350_000],
-			["sol", 500_000, 400_000],
-			["astra", 272_000, 200_000],
-		];
-		for (const [model, contextWindow, tokens] of windows) {
-			const policy = overridesFor([{ model, tokens }], [provider("p", [model, contextWindow])])[`p/${model}`]!;
-			const blocking = contextWindow - policy.reserveTokens;
-			assert.equal(blocking - policy.backgroundTokens, tokens);
-			assert.equal(blocking, tokens + BACKGROUND_TOKENS);
-		}
+	/** 开始后台压缩的位置，以及对话停下来等的位置。 */
+	const positions = (contextWindow: number, tokens: number) => {
+		const policy = overridesFor([{ model: "x", tokens }], [provider("p", ["x", contextWindow])])["p/x"]!;
+		const blocking = contextWindow - policy.reserveTokens;
+		return [blocking - policy.backgroundTokens, blocking];
+	};
+
+	it("后台压缩从阈值开始，再增长 100K 才停下来等", () => {
+		assert.deepEqual(positions(1_000_000, 350_000), [350_000, 450_000]);
+		assert.deepEqual(positions(500_000, 350_000), [350_000, 450_000]);
+		assert.deepEqual(positions(500_000, 250_000), [250_000, 350_000]);
+	});
+
+	it("窗口放不下 100K 的间隔时，最晚到 Roam 默认的位置停下来等", () => {
+		assert.deepEqual(positions(300_000, 250_000), [250_000, 283_616]);
+		assert.deepEqual(positions(272_000, 200_000), [200_000, 255_616]);
 	});
 
 	it("同名模型按各供应商的窗口分别换算，没设的模型不写", () => {
 		const overrides = overridesFor(
 			[{ model: "a/x", tokens: 100_000 }],
-			[provider("p", ["a/x", 200_000], ["y", 200_000]), provider("q", ["a/x", 400_000])],
+			[provider("p", ["a/x", 300_000], ["y", 300_000]), provider("q", ["a/x", 500_000])],
 		);
 		assert.deepEqual(Object.keys(overrides), ["p/a/x", "q/a/x"]);
 		assert.equal(overrides["q/a/x"]!.reserveTokens - overrides["p/a/x"]!.reserveTokens, 200_000);
@@ -37,7 +41,7 @@ describe("换算", () => {
 			overridesFor([{ model: "x", tokens }], [provider("p", ["x", contextWindow])]);
 		assert.deepEqual(at(max, 200_000), {});
 		assert.deepEqual(at(40_000, 32_000), {});
-		assert.deepEqual(at(max - 1, 200_000), { "p/x": { reserveTokens: 16_385, backgroundTokens: BACKGROUND_TOKENS } });
+		assert.deepEqual(at(max - 1, 200_000), { "p/x": { reserveTokens: 16_384, backgroundTokens: 32_769 } });
 	});
 });
 

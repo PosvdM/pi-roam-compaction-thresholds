@@ -34,6 +34,8 @@ const LONG = "word ".repeat(12_000);
 let fake: Server;
 /** 每次请求的正文。 */
 const requests: string[] = [];
+/** 摘要请求等它完成才回答，用来模拟耗时长的压缩。 */
+let summaryGate: Promise<void> = Promise.resolve();
 let t: TestServer;
 
 before(async () => {
@@ -42,8 +44,9 @@ before(async () => {
 		request.on("data", (chunk) => {
 			body += chunk;
 		});
-		request.on("end", () => {
+		request.on("end", async () => {
 			requests.push(body);
+			if (isSummary(body)) await summaryGate;
 			const content = isSummary(body) ? SUMMARY : "ok";
 			const chunk = (delta: object, finish: string | null) =>
 				`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: MODEL, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
@@ -123,7 +126,7 @@ async function send(session: SessionId, text: string): Promise<void> {
 		const end = Date.now() + 30_000;
 		for (;;) {
 			if (requests.length > seen && (await control.answer({}, ctx)).state === "idle") return;
-			assert.ok(Date.now() < end, JSON.stringify(t.errors));
+			assert.ok(Date.now() < end, `没有回答完，摘要请求 ${summaries()} 次：${JSON.stringify(t.errors)}`);
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 	});
@@ -167,6 +170,33 @@ it("修改阈值对已打开的会话生效，超过后压缩，删除后恢复�
 	for (let turn = 0; turn < 4; turn++) await send(session, LONG);
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	assert.equal(summaries(), 1, "删除阈值后不再提前压缩");
+	assert.deepEqual(t.errors, []);
+});
+
+it("后台压缩没做完时上下文继续增长，会话照常回答，不重复压缩", async () => {
+	// 要明显大于压缩后留下的内容（最近约 20K，加上压缩期间增长的部分），否则摘要写入后会立即再压缩一次。
+	await setThreshold(150_000);
+	const before = summaries();
+	const slow = Promise.withResolvers<void>();
+	summaryGate = slow.promise;
+	try {
+		const session = await newSession();
+		for (let turn = 0; summaries() === before; turn++) {
+			assert.ok(turn < 12, "超过阈值后没有触发压缩");
+			await send(session, LONG);
+		}
+		// 再增长约 50K，超过 Roam 默认的 32K 间隔。
+		for (let turn = 0; turn < 3; turn++) await send(session, LONG);
+		assert.equal(summaries(), before + 1);
+		slow.resolve();
+		await new Promise((resolve) => setTimeout(resolve, 1_000));
+		await send(session, "after");
+		assert.ok(requests.at(-1)!.includes(SUMMARY), "后续请求带上后台压缩的摘要");
+		assert.equal(summaries(), before + 1);
+	} finally {
+		slow.resolve();
+		summaryGate = Promise.resolve();
+	}
 	assert.deepEqual(t.errors, []);
 });
 

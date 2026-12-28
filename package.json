@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-compaction-thresholds",
-	"version": "0.1.2",
+	"version": "0.1.3",
 	"description": "Pi Roam 插件：按模型设置上下文到多少 token 时开始自动压缩",
 	"keywords": [
 		"pi-roam",
